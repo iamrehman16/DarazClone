@@ -76,7 +76,38 @@ POST /api/auth/login
     "email": "user@example.com",
     "createdAt": "2023-01-01T00:00:00.000Z"
   },
-  "token": "jwt_token_here"
+  "accessToken": "jwt_access_token_here",
+  "refreshToken": "jwt_refresh_token_here"
+}
+```
+
+#### Register Response
+```json
+{
+  "user": {
+    "id": "123",
+    "name": "John Doe",
+    "email": "user@example.com",
+    "createdAt": "2023-01-01T00:00:00.000Z"
+  },
+  "accessToken": "jwt_access_token_here",
+  "refreshToken": "jwt_refresh_token_here"
+}
+```
+
+#### Refresh Token Request
+```json
+POST /api/auth/refresh
+{
+  "refreshToken": "jwt_refresh_token_here"
+}
+```
+
+#### Refresh Token Response
+```json
+{
+  "accessToken": "new_jwt_access_token_here",
+  "refreshToken": "new_jwt_refresh_token_here" // Optional: rotate refresh token
 }
 ```
 
@@ -219,19 +250,28 @@ export const productService = {
 
 ### JWT Token Handling
 
-The app automatically handles JWT tokens:
+The app now has **complete JWT token management**:
 
-1. **Stores token** in localStorage as `authToken`
-2. **Adds to headers** for all API requests
-3. **Auto-logout** on 401 responses
-4. **Token refresh** support built-in
+1. **Dual Token Storage** - Stores both access and refresh tokens
+2. **Automatic Refresh** - Refreshes tokens before they expire (5-minute buffer)
+3. **Request Queuing** - Queues failed requests during token refresh
+4. **Token Validation** - Checks token expiry before each request
+5. **Fallback Handling** - Auto-logout if refresh fails
 
 ### Headers Sent
 
 ```javascript
-Authorization: Bearer your_jwt_token_here
+Authorization: Bearer your_jwt_access_token_here
 Content-Type: application/json
 ```
+
+### Token Refresh Flow
+
+1. **Before Request** - Check if access token expires within 5 minutes
+2. **Auto Refresh** - Use refresh token to get new access token
+3. **Update Storage** - Store new tokens in localStorage
+4. **Retry Request** - Continue with original request using new token
+5. **Queue Management** - Handle multiple simultaneous requests during refresh
 
 ## 🛠️ Development vs Production
 

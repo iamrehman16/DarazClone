@@ -1,4 +1,5 @@
 import apiClient, { API_ENDPOINTS } from '../../config/api'
+import { tokenManager } from '../../utils/tokenManager'
 import { demoUsers } from '../../data/demoUsers'
 
 // Authentication service with API integration
@@ -9,10 +10,12 @@ export const authService = {
       // Try API first
       const response = await apiClient.post(API_ENDPOINTS.AUTH.LOGIN, credentials)
       
-      // Store token if provided
-      if (response.data.token) {
-        localStorage.setItem('authToken', response.data.token)
-      }
+      // Store tokens if provided
+      const { accessToken, refreshToken, token } = response.data
+      tokenManager.setTokens(
+        accessToken || token, // Support both token formats
+        refreshToken
+      )
       
       // Store user data
       localStorage.setItem('currentUser', JSON.stringify(response.data.user))
@@ -45,7 +48,23 @@ export const authService = {
       // Don't store password in session
       const { password: _, ...userWithoutPassword } = user
       
-      // Save to localStorage
+      // Create mock tokens
+      const mockAccessToken = btoa(JSON.stringify({
+        userId: user.id,
+        email: user.email,
+        exp: Math.floor(Date.now() / 1000) + (60 * 60) // 1 hour
+      }))
+      
+      const mockRefreshToken = btoa(JSON.stringify({
+        userId: user.id,
+        type: 'refresh',
+        exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) // 7 days
+      }))
+      
+      // Store tokens
+      tokenManager.setTokens(mockAccessToken, mockRefreshToken)
+      
+      // Save user to localStorage
       localStorage.setItem('currentUser', JSON.stringify(userWithoutPassword))
       
       return userWithoutPassword
@@ -58,10 +77,12 @@ export const authService = {
       // Try API first
       const response = await apiClient.post(API_ENDPOINTS.AUTH.REGISTER, userData)
       
-      // Store token if provided
-      if (response.data.token) {
-        localStorage.setItem('authToken', response.data.token)
-      }
+      // Store tokens if provided
+      const { accessToken, refreshToken, token } = response.data
+      tokenManager.setTokens(
+        accessToken || token,
+        refreshToken
+      )
       
       // Store user data
       localStorage.setItem('currentUser', JSON.stringify(response.data.user))
@@ -102,6 +123,22 @@ export const authService = {
       // Don't store password in session
       const { password: _, ...userWithoutPassword } = newUser
       
+      // Create mock tokens
+      const mockAccessToken = btoa(JSON.stringify({
+        userId: newUser.id,
+        email: newUser.email,
+        exp: Math.floor(Date.now() / 1000) + (60 * 60) // 1 hour
+      }))
+      
+      const mockRefreshToken = btoa(JSON.stringify({
+        userId: newUser.id,
+        type: 'refresh',
+        exp: Math.floor(Date.now() / 1000) + (7 * 24 * 60 * 60) // 7 days
+      }))
+      
+      // Store tokens
+      tokenManager.setTokens(mockAccessToken, mockRefreshToken)
+      
       // Save to localStorage
       localStorage.setItem('currentUser', JSON.stringify(userWithoutPassword))
       
@@ -113,13 +150,15 @@ export const authService = {
   logout: async () => {
     try {
       // Try API first
-      await apiClient.post(API_ENDPOINTS.AUTH.LOGOUT)
+      const { refreshToken } = tokenManager.getTokens()
+      if (refreshToken) {
+        await apiClient.post(API_ENDPOINTS.AUTH.LOGOUT, { refreshToken })
+      }
     } catch (error) {
       console.warn('API not available for logout:', error.message)
     } finally {
       // Always clear local storage
-      localStorage.removeItem('authToken')
-      localStorage.removeItem('currentUser')
+      tokenManager.clearTokens()
     }
   },
 
@@ -183,18 +222,29 @@ export const authService = {
     }
   },
 
-  // Refresh token
+  // Check if user is authenticated with valid tokens
+  isAuthenticated: () => {
+    const user = authService.getCurrentUser()
+    return user && !user.isGuest && tokenManager.hasValidTokens()
+  },
+
+  // Refresh token (called automatically by interceptor)
   refreshToken: async () => {
     try {
-      const response = await apiClient.post(API_ENDPOINTS.AUTH.REFRESH)
-      
-      if (response.data.token) {
-        localStorage.setItem('authToken', response.data.token)
+      const { refreshToken } = tokenManager.getTokens()
+      if (!refreshToken) {
+        throw new Error('No refresh token available')
       }
+
+      const response = await apiClient.post(API_ENDPOINTS.AUTH.REFRESH, { refreshToken })
+      
+      const { accessToken, refreshToken: newRefreshToken } = response.data
+      tokenManager.setTokens(accessToken, newRefreshToken || refreshToken)
       
       return response.data
     } catch (error) {
       console.warn('Token refresh failed:', error.message)
+      tokenManager.clearTokens()
       throw error
     }
   }
